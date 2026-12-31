@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: wa-gateway
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: singapore
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: SERVE_STATIC_FRONTEND
+        value: "true"
+      - key: AUTH_STORE
+        value: db
+      - key: DB_DIALECT
+        value: mysql
+      - key: DB_SSL
+        value: "true"
+      - key: APP_NAME
+        value: WA Platform
