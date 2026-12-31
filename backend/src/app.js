@@ -92,7 +92,10 @@ export function createApp() {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const smsDist = path.resolve(__dirname, '..', '..', 'sms-service', 'frontend', 'dist');
     if (fs.existsSync(smsDist)) {
-      app.get('/sms', (_req, res) => res.redirect(302, '/sms/'));
+      app.use('/sms', (req, res, next) => {
+        if (req.originalUrl === '/sms') return res.redirect(302, '/sms/');
+        return next();
+      });
       app.use('/sms', express.static(smsDist));
       app.get(/^\/sms\/(?!api(\/|$)).*/, (_req, res) => {
         res.sendFile(path.join(smsDist, 'index.html'));
