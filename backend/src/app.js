@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -55,12 +56,56 @@ export function createApp() {
   app.use('/api/messages', logRoutes);
   app.use('/api/analytics', analyticsRoutes);
 
+  // Embedded SMS Gateway (/sms/api/* -> internal SMS process, /sms/* -> SMS React SPA)
+  if (process.env.ENABLE_SMS_GATEWAY === 'true') {
+    const smsPort = Number(process.env.SMS_INTERNAL_PORT) || 3002;
+    app.use('/sms/api', (req, res) => {
+      const targetPath = `/api${req.url}`;
+      const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+      const payload = hasBody && req.body !== undefined ? JSON.stringify(req.body) : null;
+      const headers = { ...req.headers, host: `127.0.0.1:${smsPort}` };
+      if (payload !== null) {
+        headers['content-type'] = 'application/json';
+        headers['content-length'] = Buffer.byteLength(payload);
+      } else {
+        delete headers['content-length'];
+      }
+      const proxyReq = http.request(
+        { hostname: '127.0.0.1', port: smsPort, path: targetPath, method: req.method, headers },
+        (proxyRes) => {
+          res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+          proxyRes.pipe(res, { end: true });
+        },
+      );
+      proxyReq.on('error', (err) => {
+        if (!res.headersSent) {
+          res.status(503).json({
+            success: false,
+            error: { code: 'SMS_SERVICE_STARTING', message: `SMS Gateway starting up: ${err.message}` },
+          });
+        }
+      });
+      if (payload !== null) proxyReq.write(payload);
+      proxyReq.end();
+    });
+
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const smsDist = path.resolve(__dirname, '..', '..', 'sms-service', 'frontend', 'dist');
+    if (fs.existsSync(smsDist)) {
+      app.get('/sms', (_req, res) => res.redirect(302, '/sms/'));
+      app.use('/sms', express.static(smsDist));
+      app.get(/^\/sms\/(?!api(\/|$)).*/, (_req, res) => {
+        res.sendFile(path.join(smsDist, 'index.html'));
+      });
+    }
+  }
+
   if (process.env.SERVE_STATIC_FRONTEND === 'true') {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const distDir = path.resolve(__dirname, '..', '..', 'frontend', 'dist');
     if (fs.existsSync(distDir)) {
       app.use(express.static(distDir));
-      app.get(/^\/(?!api(\/|$)).*/, (_req, res) => {
+      app.get(/^\/(?!api(\/|$)|sms(\/|$)).*/, (_req, res) => {
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }

@@ -61,6 +61,16 @@ export function Layout() {
           ))}
         </nav>
 
+        <div className="px-3 pb-3">
+          <a
+            href="/sms/"
+            className="flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold bg-sky-500/10 text-sky-300 border border-sky-500/25 hover:bg-sky-500/20 transition-colors"
+          >
+            <span>SMS Gateway</span>
+            <span>↗</span>
+          </a>
+        </div>
+
         <div className="p-4 border-t border-slate-800 space-y-3">
           <div className="text-xs">
             <div className="font-medium text-slate-200 truncate">{user?.name || 'Admin'}</div>
@@ -94,6 +104,9 @@ export function Layout() {
                 {label}
               </NavLink>
             ))}
+            <a href="/sms/" className="px-2.5 py-1.5 rounded-md bg-sky-500/15 text-sky-300 shrink-0">
+              SMS ↗
+            </a>
             <button onClick={handleLogout} className="px-2 py-1.5 text-rose-400 shrink-0">
               Logout
             </button>

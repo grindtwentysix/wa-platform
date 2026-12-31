@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -159,10 +160,47 @@ setQueueAdapter({
   },
 });
 
+let smsChild = null;
+let shuttingDown = false;
+
+function startEmbeddedSmsService() {
+  if (process.env.ENABLE_SMS_GATEWAY !== 'true') return;
+  const smsEntry = path.join(projectRoot, 'sms-service', 'backend', 'src', 'cloud.js');
+  const smsPort = process.env.SMS_INTERNAL_PORT || '3002';
+
+  const spawnSms = () => {
+    if (shuttingDown) return;
+    console.log(`[Cloud] Spawning embedded SMS Gateway on internal port ${smsPort}...`);
+    smsChild = spawn(process.execPath, ['--max-old-space-size=192', smsEntry], {
+      cwd: path.join(projectRoot, 'sms-service', 'backend'),
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        PORT: smsPort,
+        SERVE_STATIC_FRONTEND: 'false',
+        APP_NAME: 'SMS Platform',
+        DB_NAME: process.env.SMS_DB_NAME || 'sms_platform',
+        ADMIN_EMAIL: process.env.SMS_ADMIN_EMAIL || 'admin@smsplatform.local',
+        ADMIN_PASSWORD: process.env.SMS_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || 'Admin@123456',
+        JWT_SECRET: process.env.SMS_JWT_SECRET || process.env.JWT_SECRET,
+        PUBLIC_URL: process.env.SMS_PUBLIC_URL || '',
+      },
+    });
+    smsChild.on('exit', (code) => {
+      if (!shuttingDown) {
+        console.warn(`[Cloud] Embedded SMS Gateway exited (code ${code}), restarting in 3s...`);
+        setTimeout(spawnSms, 3000);
+      }
+    });
+  };
+  spawnSms();
+}
+
 async function startCloud() {
   console.log(`[Cloud] Starting WA Platform (${process.env.DB_DIALECT}, auth=${process.env.AUTH_STORE})...`);
   await initDatabase({ seed: true });
   await baileysManager.restoreConnectedDevices();
+  startEmbeddedSmsService();
 
   const app = createApp();
   const server = app.listen(env.port, '0.0.0.0', () => {
@@ -170,7 +208,9 @@ async function startCloud() {
   });
 
   const shutdown = (sig) => {
+    shuttingDown = true;
     console.log(`[Cloud] Received ${sig}, shutting down...`);
+    if (smsChild) smsChild.kill('SIGTERM');
     server.close(async () => {
       await baileysManager.shutdown();
       await sequelize.close().catch(() => {});
